@@ -1,0 +1,157 @@
+0) NEJDŘÍV: NErestartovat
+
+Restart → ztráta RAM, dočasných souborů, MRU entries, volatile evidence.
+
+🧭 1) Síťová analýza (Rychlá detekce reverse shellů a C2)
+✔ Aktivní síťová spojení (TCP/UDP)
+netstat -ano
+
+
+→ Najde spojení na neobvyklé porty, podezřelé PIDy.
+
+✔ Moderní PowerShell alternativa:
+Get-NetTCPConnection | Sort-Object -Property LocalPort
+
+✔ Servery, ke kterým se PC připojoval:
+arp -a
+
+🔍 2) Procesy a běžící služby
+✔ Všechny aktivní procesy:
+tasklist /v
+
+✔ Strom procesů (klíčové!)
+wmic process get processid,parentprocessid,executablepath,commandline
+
+
+→ odhalí parent-child chain
+(reverse shell přes powershell.exe → cmd.exe → netcat.exe atd.)
+
+✔ Seznam snapshotů služeb:
+sc queryex type= service state= all
+
+🧪 3) Otevřené, ale smazané soubory (VYSOCE hodnotné)
+
+Ve Windows pomocí Nirsoft toolu nebo Sysinternals handle.exe:
+
+handle.exe -u
+
+
+→ najde smazané logy, agenty, exáče, které stále drží proces.
+
+🧩 4) Naplánované úlohy (častá persistence útočníků)
+✔ Všechny schedulery (user + system):
+schtasks /query /fo LIST /v
+
+
+Hledáme:
+
+divné názvy
+
+spouštění PowerShell skriptů
+
+.vbs, .js, .bat, .ps1
+
+úlohy běžící jako SYSTEM
+
+🔁 5) Autostart, persistence, run keys
+✔ Autostart položky:
+wmic startup list full
+
+✔ Registry Run Keys:
+reg query HKLM\Software\Microsoft\Windows\CurrentVersion\Run
+reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run
+
+✔ Startup složka:
+%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup
+
+📁 6) Napříč systémem: změněné soubory
+✔ Soubory změněné poslední dny:
+Get-ChildItem -Recurse -ErrorAction SilentlyContinue | 
+Where-Object {$_.LastWriteTime -gt (Get-Date).AddDays(-3)} |
+Select-Object FullName, LastWriteTime
+
+🔑 7) Lokální účty, eskalace, změny oprávnění
+✔ Všichni lokální uživatelé:
+net user
+
+✔ Admin skupiny:
+net localgroup administrators
+
+✔ Nedávné loginy:
+wevtutil qe security "/q:*[System[(EventID=4624)]]" /f:text /c:30
+
+🧱 8) Event logy – klíčová část forenziky
+✔ Export security logu (login události, eskalace, privilege use):
+wevtutil epl Security Security_Log.evtx
+
+✔ Export system logu:
+wevtutil epl System System_Log.evtx
+
+✔ Export application logu:
+wevtutil epl Application Application_Log.evtx
+
+
+Δ Pro hlubší IR stačí importovat do Event Vieweru nebo Splunku.
+
+🧨 9) Kontrola PowerShellu (nejčastější malware entrypoint)
+✔ PowerShell history:
+Get-Content (Get-PSReadlineOption).HistorySavePath
+
+✔ Záznamy Script Block Logging:
+Get-WinEvent -LogName "Microsoft-Windows-PowerShell/Operational"
+
+✔ Záznamy AMSI (pokud nejsou zakázané):
+Get-WinEvent -LogName "Microsoft-Windows-Antimalware-Scan-Interface/Operational"
+
+🐚 10) Kontrola prohlížečů a MRU (Most Recently Used)
+✔ Poslední otevírané soubory:
+dir "C:\Users\<user>\AppData\Roaming\Microsoft\Windows\Recent"
+
+✔ Prefetch (EXE footprint — kritické info):
+dir C:\Windows\Prefetch
+
+
+Může odhalit exáče, které už nejsou na disku.
+
+🔥 11) Kontrola rootkitů a škodlivých ovladačů
+✔ Podezřelé ovladače:
+driverquery /v /fo list
+
+✔ Kontrola integrity systémových souborů:
+sfc /scannow
+
+✔ Pokud máš Sysinternals, proveď:
+sigcheck -tv
+autoruns.exe
+
+🗄️ 12) Zachycení RAM (pokud jde o vážný incident)
+
+Pokud je podezření na:
+
+malware v RAM
+
+živý reverse shell
+
+credential theft (LSASS)
+
+→ použít:
+
+Magnet RAM Capture
+WinPMEM
+Belkasoft RAM Capture
+
+(není bezpečné restartovat bez RAM dumpu)
+
+💾 13) Forenzní export dat pro archivaci
+Export všech výpisů do ZIP:
+powershell Compress-Archive -Path C:\IR\* -DestinationPath C:\IR_Archive.zip
+
+📌 BONUS: Rychlá verze (5min incident)
+netstat -ano
+tasklist /v
+Get-NetTCPConnection
+schtasks /query /fo LIST /v
+reg query HKCU\...\Run
+reg query HKLM\...\Run
+wevtutil epl Security .\sec.evtx
+Get-Content (Get-PSReadlineOption).HistorySavePath
